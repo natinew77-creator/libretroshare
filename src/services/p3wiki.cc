@@ -23,7 +23,7 @@
 #include "retroshare/rsgxsflags.h"
 #include "rsitems/rswikiitems.h"
 
-#include "util/rsrandom.h"
+
 
 /****
  * #define WIKI_DEBUG 1
@@ -32,23 +32,13 @@
 RsWiki *rsWiki = NULL;
 
 
-#define WIKI_EVENT_DUMMYTICK	0x0001	
-#define WIKI_EVENT_DUMMYSTART	0x0002
 
-#define DUMMYSTART_PERIOD	60 	// some time for dummyIds to be generated.
-#define DUMMYTICK_PERIOD	3
 
 p3Wiki::p3Wiki(RsGeneralDataService* gds, RsNetworkExchangeService* nes, RsGixs *gixs)
 	:RsGenExchange(gds, nes, new RsGxsWikiSerialiser(), RS_SERVICE_GXS_TYPE_WIKI, gixs, wikiAuthenPolicy()), 
 	RsWiki(static_cast<RsGxsIface&>(*this))
 {
-	// Setup of dummy Pages.
-	mAboutActive = false;
-	mImprovActive = false;
-	mMarkdownActive = false;
 
-	// TestData disabled in Repo.
-	//RsTickEvent::schedule_in(WIKI_EVENT_DUMMYSTART, DUMMYSTART_PERIOD);
 
 }
 
@@ -93,15 +83,90 @@ uint32_t p3Wiki::wikiAuthenPolicy()
 
 void p3Wiki::service_tick()
 {
-	RsTickEvent::tick_events();
 	return;
 }
 
 
 void p3Wiki::notifyChanges(std::vector<RsGxsNotify*>& changes)
 {
-	std::cerr << "p3Wiki::notifyChanges() New stuff";
-	std::cerr << std::endl;
+	if(changes.empty()) return;
+
+	std::vector<RsGxsNotify *>::iterator it;
+	for(it = changes.begin(); it != changes.end(); ++it)
+	{
+		RsGxsMsgChange *msgChange = dynamic_cast<RsGxsMsgChange *>(*it);
+
+		if (msgChange)
+		{
+			if (msgChange->getType() == RsGxsNotify::TYPE_RECEIVED_NEW || msgChange->getType() == RsGxsNotify::TYPE_PUBLISHED)
+			{
+				if (rsEvents)
+				{
+					auto ev = std::make_shared<RsWikiEvent>();
+					ev->mSnapshotId = msgChange->mMsgId;
+					ev->mCollectionId = msgChange->mGroupId;
+
+					if(nullptr != dynamic_cast<RsGxsWikiSnapshotItem*>(msgChange->mNewMsgItem))
+					{
+						ev->mWikiEventCode = RsWikiEventCode::NEW_SNAPSHOT;
+					}
+					else
+					{
+                        // Default to NEW_SNAPSHOT if it's a message, assuming it's a page snapshot
+						ev->mWikiEventCode = RsWikiEventCode::NEW_SNAPSHOT;
+					}
+					rsEvents->postEvent(ev);
+				}
+			}
+            else if (msgChange->getType() == RsGxsNotify::TYPE_UPDATED)
+            {
+                if (rsEvents)
+				{
+					auto ev = std::make_shared<RsWikiEvent>();
+					ev->mSnapshotId = msgChange->mMsgId;
+					ev->mCollectionId = msgChange->mGroupId;
+                    ev->mWikiEventCode = RsWikiEventCode::UPDATED_SNAPSHOT;
+                    rsEvents->postEvent(ev);
+                }
+            }
+		}
+
+		RsGxsGroupChange *grpChange = dynamic_cast<RsGxsGroupChange*>(*it);
+
+		if (grpChange && rsEvents)
+		{
+			switch (grpChange->getType())
+			{
+			case RsGxsNotify::TYPE_PROCESSED:
+			{
+				auto ev = std::make_shared<RsWikiEvent>();
+				ev->mCollectionId = grpChange->mGroupId;
+				ev->mWikiEventCode = RsWikiEventCode::SUBSCRIBE_STATUS_CHANGED;
+				rsEvents->postEvent(ev);
+			}
+			break;
+
+			case RsGxsNotify::TYPE_UPDATED:
+			{
+				auto ev = std::make_shared<RsWikiEvent>();
+				ev->mCollectionId = grpChange->mGroupId;
+				ev->mWikiEventCode = RsWikiEventCode::UPDATED_COLLECTION;
+				rsEvents->postEvent(ev);
+			}
+			break;
+
+			case RsGxsNotify::TYPE_PUBLISHED:
+			case RsGxsNotify::TYPE_RECEIVED_NEW:
+			{
+				auto ev = std::make_shared<RsWikiEvent>();
+				ev->mCollectionId = grpChange->mGroupId;
+				ev->mWikiEventCode = RsWikiEventCode::NEW_COLLECTION;
+				rsEvents->postEvent(ev);
+			}
+			break;
+			}
+		}
+	}
 }
 
         /* Specific Service Data */
@@ -380,419 +445,6 @@ std::ostream &operator<<(std::ostream &out, const RsWikiComment &comment)
         out << "Title: " << comment.mMeta.mMsgName;
         out << "]";
         return out;
-}
-
-
-/***** FOR TESTING *****/
-
-const int about_len = 10;
-const std::string about_txt[] = 
-	{	"Welcome to RsWiki, a fully distributed Wiki system that anyone can edit.",
-		"Please read through these dummy Wiki pages to learn how it should work\n",
-		"Basic Functionality:",
-		" - New Group: creates a collection of Wiki Pages, the creator of group",
-		" and anyone they share the publish keys with) is the moderator\n", 
-		" - New Page: Create a new Wiki Page, only Group Moderators can do this\n",
-		" - Edit: Anyone Can Edit the Wiki Page, and the changes form a tree under the original\n",
-		" - RePublish: This is used by the Moderators to accept and reject Edits.",
-		" the republished page becomes a new version of the Root Page, allowing more edits to be done\n",
-		"Please read the improvements section to see how we envision the wiki's working",
-	};
-
-
-const int improvements_len = 14;
-const std::string improvements_txt[] = 
-	{	"As you can see, the current Wiki is a basic framework waiting to be expanded.",
-		"There are lots of potential improvements... some of my ideas are listed below\n",
-		"Ideas:",
-		" - Formatting: No HTML, lets use Markdown or something similar.\n",
-		" - Diffs, lots of edits will lead to complex merges - a robust merge tool is essential\n",
-		" - Read Mode... hide all the Edits, and only show the most recently published versions\n",
-		" - Easy Duplication - to take over an Abandoned or badly moderated Wiki. Copies All base versions to a new group\n",
-		" - WikiLinks. A generic Wiki Cross Linking system. This should be combined with Easy Duplication option,",
-		" to allow easy replacement of groups if necessary... A good design here is critical to a successful Wiki ecosystem\n",
-		" - work out how to include media (photos, audio, video, etc) without embedding in pages",
-		" this would leverage the turtle transfer system somehow - maybe like channels.\n",
-		" - Comments, reviews etc can be incorporated - ideas here are welcome.\n",
-		" - Any other suggestion???",
-		" - Come on more ideas!"
-	};
-
-
-const int markdown_len = 34;
-const std::string markdown_txt[] = {
-		"# An Example of Markdown Editing.",
-		"",
-		"Markdown is quite simple to use, and allows simple HTML.",
-		"",
-		"## Some Blocks below an H2 heading.",
-		"",
-		" * Firstly, we can put a link [in here][]",
-		" * Secondly, as you can see we're in a list.",
-		" * Thirdly, I don't know.",
-		"",
-		"### A Sub (H3) heading.",
-		"",
-		"#### If we want to get into the very small details. (H6).",
-		"",
-		"    A bit of code.",
-		"    This is a lit",
-		"    foreach(in loop)",
-		"         a++",
-		"    Double quoted stuff.",
-		"",
-		"Or it can be indented like this:",
-		"",
-		">   A block of indented stuff looks like this",
-		"> >   With double indenting and ",
-		"> > > triple indenting possible too",
-		"",
-		"Images can be embedded, but thats somethinng to work on in the future.",
-		"",
-		"Sadly it doesn't support tables or div's or anything that complex.",
-		"",
-		"Keep it simple and help write good wiki pages, thx.",
-		"",
-		"[in here]: http://example.com/  \"Optional Title Here\"",
-		""
-	};
-
-
-void p3Wiki::generateDummyData()
-{
-	std::cerr << "p3Wiki::generateDummyData()";
-	std::cerr << std::endl;
-
-#define GEN_COLLECTIONS		0
-
-        int i;
-        for(i = 0; i < GEN_COLLECTIONS; i++)
-        {
-		RsWikiCollection wiki;
-		wiki.mMeta.mGroupId = RsGxsGroupId::random(); 
-		wiki.mMeta.mGroupFlags = 0;
-		wiki.mMeta.mGroupName = RsGxsGroupId::random().toStdString(); 
-
-		uint32_t dummyToken = 0;
-		submitCollection(dummyToken, wiki);
-	}
-
-
-	RsWikiCollection wiki;
-	wiki.mMeta.mGroupFlags = 0;
-	wiki.mMeta.mGroupName = "About RsWiki";
-
-	submitCollection(mAboutToken, wiki);
-
-	wiki.mMeta.mGroupFlags = 0;
-	wiki.mMeta.mGroupName = "RsWiki Improvements";
-
-	submitCollection(mImprovToken, wiki);
-
-	wiki.mMeta.mGroupFlags = 0;
-	wiki.mMeta.mGroupName = "RsWiki Markdown";
-
-	submitCollection(mMarkdownToken, wiki);
-
-	mAboutLines = 0;
-	mImprovLines = 0;
-	mMarkdownLines = 0;
-
-	mAboutActive = true;
-	mImprovActive = true;
-	mMarkdownActive = true;
-
-	RsTickEvent::schedule_in(WIKI_EVENT_DUMMYTICK, DUMMYTICK_PERIOD);
-}
-
-
-bool generateNextDummyPage(const RsGxsMessageId &threadId, const int lines, const RsGxsGrpMsgIdPair &parentId, 
-				const std::string *page_lines, const int num_pagelines, RsWikiSnapshot &snapshot)
-{
-	snapshot.mMeta.mGroupId = parentId.first;
-
-	// Create an About Page.
-#define NUM_SUB_PAGES 3
-
-	if ((lines % NUM_SUB_PAGES == 0) || (lines == num_pagelines))
-	{
-		/* do a new baseline */
-		snapshot.mMeta.mOrigMsgId = threadId;
-	}
-	else
-	{
-		snapshot.mMeta.mParentId = parentId.second;
-		snapshot.mMeta.mThreadId = threadId;
-	}
-
-	std::string page;
-	for(int i = 0; (i < lines) && (i < num_pagelines); i++)
-	{
-		snapshot.mPage += page_lines[i];
-		snapshot.mPage += '\n';
-	}
-
-	return (lines <= num_pagelines);
-}
-
-
-#include <retroshare/rsidentity.h>
-
-RsGxsId chooseRandomAuthorId()
-{
-	/* chose a random Id to sign with */
-	std::list<RsGxsId> ownIds;
-	std::list<RsGxsId>::iterator it;
-
-	rsIdentity->getOwnIds(ownIds);
-
-	uint32_t idx = (uint32_t) (RSRandom::random_u32() % (int)ownIds.size()) ;
-	int i = 0;
-	for(it = ownIds.begin(); (it != ownIds.end()) && (i < idx); ++it, i++) ;
-
-	return *it ;
-}
-
-
-
-void p3Wiki::dummyTick()
-{
-	if (mAboutActive)
-	{
-		std::cerr << "p3Wiki::dummyTick() AboutActive";
-		std::cerr << std::endl;
-
-		uint32_t status = RsGenExchange::getTokenService()->requestStatus(mAboutToken);
-
-		if (status == RsTokenService::COMPLETE)
-		{
-			std::cerr << "p3Wiki::dummyTick() AboutActive, Lines: " << mAboutLines;
-			std::cerr << std::endl;
-
-			if (mAboutLines == 0)
-			{
-				/* get the group Id */
-				RsGxsGroupId groupId;
-				if (!acknowledgeTokenGrp(mAboutToken, groupId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mAboutActive = false;
-				}
-
-				/* create baseline snapshot */
-				RsWikiSnapshot page;				
-				page.mMeta.mGroupId = groupId;
-				page.mPage = "Baseline page... a placeholder for About Wiki";
-				page.mMeta.mMsgName = "About RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-
-				submitSnapshot(mAboutToken, page);
-				mAboutLines++;
-			}
-			else
-			{
-				/* get the msg Id, and generate next snapshot */
-				RsGxsGrpMsgIdPair msgId;
-				if (!acknowledgeTokenMsg(mAboutToken, msgId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mAboutActive = false;
-				}
-
-				if (mAboutLines == 1)
-				{
-					mAboutThreadId = msgId.second;
-				}
-
-				RsWikiSnapshot page;				
-				page.mMeta.mMsgName = "About RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-				if (!generateNextDummyPage(mAboutThreadId, mAboutLines, msgId, about_txt, about_len, page))
-				{
-					std::cerr << "About Pages Done";
-					std::cerr << std::endl;
-					mAboutActive = false;
-				}
-				else
-				{
-					mAboutLines++;
-					submitSnapshot(mAboutToken, page);
-				}
-			}
-		}
-	}
-
-	if (mImprovActive)
-	{
-		std::cerr << "p3Wiki::dummyTick() ImprovActive";
-		std::cerr << std::endl;
-
-		uint32_t status = RsGenExchange::getTokenService()->requestStatus(mImprovToken);
-
-		if (status == RsTokenService::COMPLETE)
-		{
-			std::cerr << "p3Wiki::dummyTick() ImprovActive, Lines: " << mImprovLines;
-			std::cerr << std::endl;
-
-			if (mImprovLines == 0)
-			{
-				/* get the group Id */
-				RsGxsGroupId groupId;
-				if (!acknowledgeTokenGrp(mImprovToken, groupId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mImprovActive = false;
-				}
-
-				/* create baseline snapshot */
-				RsWikiSnapshot page;				
-				page.mMeta.mGroupId = groupId;
-				page.mPage = "Baseline page... a placeholder for Improv Wiki";
-				page.mMeta.mMsgName = "Improv RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-
-				submitSnapshot(mImprovToken, page);
-				mImprovLines++;
-			}
-			else
-			{
-				/* get the msg Id, and generate next snapshot */
-				RsGxsGrpMsgIdPair msgId;
-				if (!acknowledgeTokenMsg(mImprovToken, msgId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mImprovActive = false;
-				}
-
-				if (mImprovLines == 1)
-				{
-					mImprovThreadId = msgId.second;
-				}
-
-				RsWikiSnapshot page;				
-				page.mMeta.mMsgName = "Improv RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-				if (!generateNextDummyPage(mImprovThreadId, mImprovLines, msgId, improvements_txt, improvements_len, page))
-				{
-					std::cerr << "Improv Pages Done";
-					std::cerr << std::endl;
-					mImprovActive = false;
-				}
-				else
-				{
-					mImprovLines++;
-					submitSnapshot(mImprovToken, page);
-				}
-			}
-		}
-	}
-
-
-	if (mMarkdownActive)
-	{
-		std::cerr << "p3Wiki::dummyTick() MarkdownActive";
-		std::cerr << std::endl;
-
-		uint32_t status = RsGenExchange::getTokenService()->requestStatus(mMarkdownToken);
-
-		if (status == RsTokenService::COMPLETE)
-		{
-			std::cerr << "p3Wiki::dummyTick() MarkdownActive, Lines: " << mMarkdownLines;
-			std::cerr << std::endl;
-
-			if (mMarkdownLines == 0)
-			{
-				/* get the group Id */
-				RsGxsGroupId groupId;
-				if (!acknowledgeTokenGrp(mMarkdownToken, groupId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mMarkdownActive = false;
-				}
-
-				/* create baseline snapshot */
-				RsWikiSnapshot page;				
-				page.mMeta.mGroupId = groupId;
-				page.mPage = "Baseline page... a placeholder for Markdown Wiki";
-				page.mMeta.mMsgName = "Markdown RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-
-				submitSnapshot(mMarkdownToken, page);
-				mMarkdownLines++;
-			}
-			else
-			{
-				/* get the msg Id, and generate next snapshot */
-				RsGxsGrpMsgIdPair msgId;
-				if (!acknowledgeTokenMsg(mMarkdownToken, msgId))
-				{
-					std::cerr << " ERROR ";
-					std::cerr << std::endl;
-					mMarkdownActive = false;
-				}
-
-				if (mMarkdownLines == 1)
-				{
-					mMarkdownThreadId = msgId.second;
-				}
-
-				RsWikiSnapshot page;				
-				page.mMeta.mMsgName = "Markdown RsWiki";
-				page.mMeta.mAuthorId = chooseRandomAuthorId();
-				if (!generateNextDummyPage(mMarkdownThreadId, mMarkdownLines, msgId, markdown_txt, markdown_len, page))
-				{
-					std::cerr << "Markdown Pages Done";
-					std::cerr << std::endl;
-					mMarkdownActive = false;
-				}
-				else
-				{
-					mMarkdownLines++;
-					submitSnapshot(mMarkdownToken, page);
-				}
-			}
-		}
-	}
-
-	if ((mAboutActive) || (mImprovActive) || (mMarkdownActive))
-	{
-		/* reschedule next one */
-		RsTickEvent::schedule_in(WIKI_EVENT_DUMMYTICK, DUMMYTICK_PERIOD);
-	}
-}
-
-
-
-
-
-        // Overloaded from RsTickEvent for Event callbacks.
-void p3Wiki::handle_event(uint32_t event_type, const std::string &elabel)
-{
-	std::cerr << "p3Wiki::handle_event(" << event_type << ")";
-	std::cerr << std::endl;
-
-	// stuff.
-	switch(event_type)
-	{
-		case WIKI_EVENT_DUMMYSTART:
-			generateDummyData();
-			break;
-
-		case WIKI_EVENT_DUMMYTICK:
-			dummyTick();
-			break;
-
-		default:
-			/* error */
-			std::cerr << "p3Wiki::handle_event() Unknown Event Type: " << event_type;
-			std::cerr << std::endl;
-			break;
-	}
 }
 
 

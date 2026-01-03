@@ -125,7 +125,10 @@ enum class RsEventType : uint32_t
     /// @see RsWireEvent
     SYSTEM                                                  = 24,	// general system notifications
 
-    __MAX                                                   = 25    // Used internally, keep last.
+    /// @see RsWikiEvent
+    GXS_WIKI                                                = 25,
+
+    __MAX                                                   = 26    // Used internally, keep last.
 };
 
 enum class RsEventsErrorNum : int32_t

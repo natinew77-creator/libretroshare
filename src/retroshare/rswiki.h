@@ -28,6 +28,7 @@
 
 #include "retroshare/rstokenservice.h"
 #include "retroshare/rsgxsifacehelper.h"
+#include "retroshare/rsevents.h"
 
 /* The Main Interface Class - for information about your Peers */
 class RsWiki;
@@ -102,6 +103,42 @@ class RsWikiComment
 std::ostream &operator<<(std::ostream &out, const RsWikiCollection &group);
 std::ostream &operator<<(std::ostream &out, const RsWikiSnapshot &shot);
 std::ostream &operator<<(std::ostream &out, const RsWikiComment &comment);
+
+
+
+enum class RsWikiEventCode: uint8_t
+{
+	UNKNOWN                         = 0x00,
+	NEW_COLLECTION                  = 0x01,
+	UPDATED_COLLECTION              = 0x02,
+	NEW_SNAPSHOT                    = 0x03,
+	UPDATED_SNAPSHOT                = 0x04,
+	SUBSCRIBE_STATUS_CHANGED        = 0x05,
+	DELETED_COLLECTION              = 0x06,
+};
+
+struct RsWikiEvent: RsEvent
+{
+	RsWikiEvent(): RsEvent(RsEventType::GXS_WIKI), mWikiEventCode(RsWikiEventCode::UNKNOWN) {}
+
+	RsWikiEventCode mWikiEventCode;
+	RsGxsGroupId mCollectionId;
+	RsGxsMessageId mSnapshotId;
+
+	void serial_process( RsGenericSerializer::SerializeJob j,RsGenericSerializer::SerializeContext& ctx) override
+	{
+		RsEvent::serial_process(j, ctx);
+
+		uint8_t code = static_cast<uint8_t>(mWikiEventCode);
+		RS_SERIAL_PROCESS(code);
+		if (j == RsGenericSerializer::DESERIALIZE) {
+			mWikiEventCode = static_cast<RsWikiEventCode>(code);
+		}
+
+		RS_SERIAL_PROCESS(mCollectionId);
+		RS_SERIAL_PROCESS(mSnapshotId);
+	}
+};
 
 
 class RsWiki: public RsGxsIfaceHelper

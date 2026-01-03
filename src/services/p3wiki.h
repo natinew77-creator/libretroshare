@@ -25,8 +25,6 @@
 #include "retroshare/rswiki.h"
 #include "gxs/rsgenexchange.h"
 
-#include "util/rstickevent.h"
-
 #include <map>
 #include <string>
 
@@ -36,8 +34,7 @@
  *
  */
 
-class p3Wiki: public RsGenExchange, public RsWiki, 
-	public RsTickEvent
+class p3Wiki: public RsGenExchange, public RsWiki
 {
 public:
     p3Wiki(RsGeneralDataService* gds, RsNetworkExchangeService* nes, RsGixs *gixs);
@@ -47,9 +44,6 @@ static uint32_t wikiAuthenPolicy();
 protected:
 
 virtual void notifyChanges(std::vector<RsGxsNotify*>& changes) ;
-
-        // Overloaded from RsTickEvent.
-virtual void handle_event(uint32_t event_type, const std::string &elabel);
 
 public:
 
@@ -74,30 +68,7 @@ virtual bool updateCollection(const RsWikiCollection &collection) override;
 virtual bool getCollections(const std::list<RsGxsGroupId> groupIds, std::vector<RsWikiCollection> &groups) override;
 
 	private:
-
-std::string genRandomId();
-//	RsMutex mWikiMtx;
-
-
-virtual void generateDummyData();
-
-	// Dummy Stuff.
-	void dummyTick();
-
-	bool mAboutActive;
-	uint32_t mAboutToken;
-	int  mAboutLines;
-	RsGxsMessageId mAboutThreadId;
-
-	bool mImprovActive;
-	uint32_t mImprovToken;
-	int  mImprovLines;
-	RsGxsMessageId mImprovThreadId;
-
-	bool mMarkdownActive;
-	uint32_t mMarkdownToken;
-	int  mMarkdownLines;
-	RsGxsMessageId mMarkdownThreadId;
 };
+
 
 #endif 
